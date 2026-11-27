@@ -22,7 +22,7 @@ const organizationSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true })
 
-organizationSchema.pre('save', function(next) {
+organizationSchema.pre('save', function() {
   this.name = mongoSanitize(this.name)
   this.domain = mongoSanitize(this.domain)
 })

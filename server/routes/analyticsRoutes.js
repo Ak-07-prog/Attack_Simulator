@@ -1,55 +1,41 @@
 const { authenticate } = require('../middleware/authenticate')
 const { authorize } = require('../middleware/authorize')
 const { getOrgDashboard, getScenarioAnalytics, getFinancialRisk, getKillChain } = require('../controllers/analyticsController')
-
-const { generateBoardReport } = require('../utils/reportGenerator')
-const Organization = require('../models/Organization')
-const Scenario = require('../models/Scenario')
-const Employee = require('../models/Employee')
-const SimulationEvent = require('../models/SimulationEvent')
+const { getEmployeeDNA, getOrgDNA } = require('../controllers/behavioralController') // NEW
 
 async function analyticsRoutes(fastify, opts) {
   fastify.addHook('onRequest', authenticate)
 
-  fastify.get('/orgs/:orgId/analytics/dashboard', { preHandler: [authorize(['admin', 'analyst', 'defender'])] }, getOrgDashboard)
-  fastify.get('/scenarios/:scenarioId/analytics', { preHandler: [authorize(['admin', 'analyst', 'defender'])] }, getScenarioAnalytics)
-  fastify.get('/orgs/:orgId/analytics/financial', { preHandler: [authorize(['admin', 'analyst'])] }, getFinancialRisk)
-  fastify.get('/scenarios/:scenarioId/killchain', { preHandler: [authorize(['admin', 'analyst', 'defender'])] }, getKillChain)
+  fastify.get('/orgs/:orgId/analytics/dashboard',
+    { preHandler: [authorize(['admin', 'analyst', 'defender'])] },
+    getOrgDashboard
+  )
 
-  // NEW ROUTE
-  fastify.get('/scenarios/:scenarioId/board-report', {
-    preHandler: [authorize(['admin', 'analyst'])]
-  }, async (request, reply) => {
-    try {
-      const scenario = await Scenario.findById(mongoSanitize(request.params.scenarioId))
-      if (!scenario) return reply.status(404).send({ error: 'Scenario not found' })
+  fastify.get('/scenarios/:scenarioId/analytics',
+    { preHandler: [authorize(['admin', 'analyst', 'defender'])] },
+    getScenarioAnalytics
+  )
 
-      const org = await Organization.findById(scenario.organization)
-      const compromisedEmployees = await Employee.find({
-        _id: { $in: scenario.targetEmployees },
-        isCompromised: true
-      })
+  fastify.get('/orgs/:orgId/analytics/financial',
+    { preHandler: [authorize(['admin', 'analyst'])] },
+    getFinancialRisk
+  )
 
-      const events = await SimulationEvent.find({ scenario: scenario._id })
-        .populate('employee', 'displayName role department')
+  fastify.get('/scenarios/:scenarioId/killchain',
+    { preHandler: [authorize(['admin', 'analyst', 'defender'])] },
+    getKillChain
+  )
 
-      const insuranceLimit = parseInt(request.query.insuranceLimit) || 2000000
-      const pdfBuffer = await generateBoardReport({
-        org,
-        scenario,
-        compromisedEmployees,
-        events,
-        insuranceLimit
-      })
+  // NEW ROUTES
+  fastify.get('/employees/:employeeId/dna',
+    { preHandler: [authorize(['admin', 'analyst'])] },
+    getEmployeeDNA
+  )
 
-      reply.header('Content-Type', 'application/pdf')
-      reply.header('Content-Disposition', `attachment; filename="board-report-${scenario._id}.pdf"`)
-      return reply.send(pdfBuffer)
-    } catch (err) {
-      request.log.error(err)
-      return reply.status(500).send({ error: 'Internal server error' })
-    }
-  })
+  fastify.get('/orgs/:orgId/dna',
+    { preHandler: [authorize(['admin', 'analyst'])] },
+    getOrgDNA
+  )
 }
 
 module.exports = analyticsRoutes

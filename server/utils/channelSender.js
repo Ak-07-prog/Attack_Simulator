@@ -1,7 +1,5 @@
-const { Resend } = require('resend')
-const resend = new Resend(process.env.RESEND_API_KEY || 're_dummy_key_to_prevent_crash_123')
-
 const twilio = require('twilio')
+const axios = require('axios')
 const { sendSimulationEmail } = require('./mailer')
 const { buildContent, selectDelivery } = require('./contentGenerator')
 const fs = require('fs/promises')
@@ -13,74 +11,11 @@ function getTwilioClient() {
 }
 
 //
-// ───────────────── EMAIL (RESEND) ─────────────────
-//
-
-async function sendEmailResend({ to, subject, html }) {
-  try {
-    await resend.emails.send({
-      from: process.env.EMAIL_FROM || 'onboarding@resend.dev',
-      to,
-      subject,
-      html
-    })
-
-    console.log('[EMAIL SENT]', to)
-
-    return { sent: true, channel: 'email' }
-
-  } catch (err) {
-    console.error('[EMAIL ERROR]', err.message)
-    return { sent: false, channel: 'email', error: err.message }
-  }
-}
-
-//
-// ───────────────── EMAIL WITH PDF ─────────────────
-//
-
-async function sendEmailWithPDF({
-  to,
-  subject,
-  employeeName,
-  orgName,
-  pdfBuffer,
-  filename,
-  trackingUrl
-}) {
-  try {
-
-    await resend.emails.send({
-      from: process.env.EMAIL_FROM || 'onboarding@resend.dev',
-      to,
-      subject,
-      html: `
-        <div style="font-family: Arial; max-width:600px">
-          <p>Dear ${employeeName},</p>
-          <p>Please review the attached document.</p>
-          <p>If you cannot open the attachment, <a href="${trackingUrl}">click here</a>.</p>
-          <p>${orgName}</p>
-        </div>
-      `,
-      attachments: [{
-        filename,
-        content: pdfBuffer
-      }]
-    })
-
-    return { sent: true, channel: 'email', contentType: 'pdf' }
-
-  } catch (err) {
-    console.error('[EMAIL PDF] Failed:', err.message)
-    return { sent: false, channel: 'email', error: err.message }
-  }
-}
-
-//
-// ───────────────── SMS ─────────────────
+// ───────── SMS ─────────
 //
 
 async function sendSMS({ to, message }) {
+
   const client = getTwilioClient()
 
   if (!client) {
@@ -89,6 +24,7 @@ async function sendSMS({ to, message }) {
   }
 
   try {
+
     await client.messages.create({
       body: message,
       from: process.env.TWILIO_FROM_PHONE,
@@ -98,16 +34,21 @@ async function sendSMS({ to, message }) {
     return { sent: true, channel: 'sms' }
 
   } catch (err) {
+
     console.error('[SMS] Failed:', err.message)
+
     return { sent: false, channel: 'sms', error: err.message }
+
   }
+
 }
 
 //
-// ───────────────── WHATSAPP TEXT ─────────────────
+// ───────── WHATSAPP TEXT ─────────
 //
 
 async function sendWhatsAppText({ to, message }) {
+
   const client = getTwilioClient()
 
   if (!client) {
@@ -116,6 +57,7 @@ async function sendWhatsAppText({ to, message }) {
   }
 
   try {
+
     await client.messages.create({
       body: message,
       from: process.env.TWILIO_WHATSAPP_FROM,
@@ -125,16 +67,21 @@ async function sendWhatsAppText({ to, message }) {
     return { sent: true, channel: 'whatsapp' }
 
   } catch (err) {
+
     console.error('[WHATSAPP] Failed:', err.message)
+
     return { sent: false, channel: 'whatsapp', error: err.message }
+
   }
+
 }
 
 //
-// ───────────────── WHATSAPP PDF ─────────────────
+// ───────── WHATSAPP PDF ─────────
 //
 
 async function sendWhatsAppPDF({ to, pdfBuffer, filename, caption }) {
+
   const client = getTwilioClient()
 
   if (!client) {
@@ -148,7 +95,8 @@ async function sendWhatsAppPDF({ to, pdfBuffer, filename, caption }) {
 
     await fs.writeFile(tmpPath, pdfBuffer)
 
-    const publicUrl = `${process.env.PUBLIC_URL}/api/sim/media/${path.basename(tmpPath)}`
+    const publicUrl =
+      `${process.env.PUBLIC_URL}/api/sim/media/${path.basename(tmpPath)}`
 
     await fs.copyFile(
       tmpPath,
@@ -167,16 +115,83 @@ async function sendWhatsAppPDF({ to, pdfBuffer, filename, caption }) {
     return { sent: true, channel: 'whatsapp', mediaUrl: publicUrl }
 
   } catch (err) {
+
     console.error('[WHATSAPP PDF] Failed:', err.message)
+
     return { sent: false, channel: 'whatsapp', error: err.message }
+
   }
+
 }
 
 //
-// ───────────────── VOICE CALL ─────────────────
+// ───────── TELEGRAM ─────────
 //
 
-async function sendVoiceCall({ to, employeeName, managerName, orgName, trackingUrl }) {
+async function sendTelegram({ to, message }) {
+
+  if (!process.env.TELEGRAM_BOT_TOKEN) {
+    console.warn('[TELEGRAM] Not configured')
+    return { sent: false, channel: 'telegram' }
+  }
+
+  try {
+
+    const url =
+      `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`
+
+    await axios.post(url, {
+      chat_id: to,
+      text: message
+    })
+
+    return { sent: true, channel: 'telegram' }
+
+  } catch (err) {
+
+    console.error('[TELEGRAM] Failed:', err.message)
+
+    return { sent: false, channel: 'telegram', error: err.message }
+
+  }
+
+}
+
+//
+// ───────── SLACK ─────────
+//
+
+async function sendSlack({ webhook, message }) {
+
+  if (!webhook) {
+    console.warn('[SLACK] Webhook missing')
+    return { sent: false, channel: 'slack' }
+  }
+
+  try {
+
+    await axios.post(webhook, {
+      text: message
+    })
+
+    return { sent: true, channel: 'slack' }
+
+  } catch (err) {
+
+    console.error('[SLACK] Failed:', err.message)
+
+    return { sent: false, channel: 'slack', error: err.message }
+
+  }
+
+}
+
+//
+// ───────── VOICE CALL ─────────
+//
+
+async function sendVoiceCall({ to, employeeName, managerName, orgName }) {
+
   const client = getTwilioClient()
 
   if (!client) {
@@ -204,18 +219,23 @@ Please verify your account immediately.
     return { sent: true, channel: 'voice' }
 
   } catch (err) {
+
     console.error('[VOICE] Failed:', err.message)
+
     return { sent: false, channel: 'voice', error: err.message }
+
   }
+
 }
 
 //
-// ───────────────── MASTER DISPATCHER ─────────────────
+// ───────── MASTER DISPATCHER ─────────
 //
 
 async function dispatchAttack({
   employee,
   attackType,
+  template,
   trackingUrl,
   orgName,
   managerName = 'IT Security',
@@ -235,6 +255,7 @@ async function dispatchAttack({
   let content = null
 
   if (contentType === 'pdf') {
+
     content = await buildContent({
       attackType,
       contentType,
@@ -243,37 +264,99 @@ async function dispatchAttack({
       managerName,
       trackingUrl
     })
+
   }
+
+  // EMAIL (SMTP using mailer.js)
 
   if (channel === 'email') {
 
-    if (contentType === 'pdf' && content?.buffer) {
-
-      results.push(await sendEmailWithPDF({
-        to: email,
-        subject: 'Important Document',
+    results.push(await sendSimulationEmail({
+      to: email,
+      templateName: template || 'security-alert',
+      variables: {
         employeeName: employee.displayName,
         orgName,
+        managerName,
+        trackingUrl,
+        senderName: managerName,
+        subject: 'Security Verification Required'
+      }
+    }))
+
+  }
+
+  // SMS
+
+  else if (channel === 'sms') {
+
+    results.push(await sendSMS({
+      to: phone,
+      message: `Security verification required: ${trackingUrl}`
+    }))
+
+  }
+
+  // WHATSAPP
+
+  else if (channel === 'whatsapp') {
+
+    if (contentType === 'pdf' && content?.buffer) {
+
+      results.push(await sendWhatsAppPDF({
+        to: phone,
         pdfBuffer: content.buffer,
         filename: content.filename,
-        trackingUrl
+        caption: `Please review this document`
       }))
 
     } else {
 
-      results.push(await sendEmailResend({
-        to: email,
-        subject: 'Security Alert',
-        html: `
-          <p>Hello ${employee.displayName}</p>
-          <p>Please verify your account:</p>
-          <a href="${trackingUrl}">${trackingUrl}</a>
-        `
+      results.push(await sendWhatsAppText({
+        to: phone,
+        message: `Security alert. Verify immediately: ${trackingUrl}`
       }))
     }
+
+  }
+
+  // VOICE
+
+  else if (channel === 'voice') {
+
+    results.push(await sendVoiceCall({
+      to: phone,
+      employeeName: employee.displayName,
+      managerName,
+      orgName
+    }))
+
+  }
+
+  // TELEGRAM
+
+  else if (channel === 'telegram') {
+
+    results.push(await sendTelegram({
+      to: employee.telegramId,
+      message: `Security alert: verify immediately ${trackingUrl}`
+    }))
+
+  }
+
+  // SLACK
+
+  else if (channel === 'slack') {
+
+    results.push(await sendSlack({
+      webhook: employee.slackWebhook,
+      message: `Security alert — verify your account ${trackingUrl}`
+    }))
+
   }
 
   return results
+
 }
 
 module.exports = {
@@ -281,5 +364,7 @@ module.exports = {
   sendSMS,
   sendWhatsAppText,
   sendWhatsAppPDF,
-  sendVoiceCall
+  sendVoiceCall,
+  sendTelegram,
+  sendSlack
 }
